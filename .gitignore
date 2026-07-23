@@ -27,6 +27,14 @@ assets/*.jpg
 assets/*.jpeg
 assets/*.png
 
+# NPM 缓存
+.npm-cache/
+node_modules/
+
+# 工具类（不提交下载的二进制）
+bin/*.zip
+bin/*.dll
+
 # IDE
 .idea/
 .vscode/

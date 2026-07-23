@@ -2,28 +2,25 @@
 视频合成模块
 
 核心思路：
-  用 OpenCV 将匹配到的素材按顺序拼接成最终视频。
-  跳过缺素材的镜头（标记为 missing），保证不硬凑。
+  用 OpenCV 逐帧处理素材（缩放、裁剪），通过管道传给 FFmpeg 编码。
+  这样既保留了 OpenCV 的灵活处理能力，又避开了 OpenCV 的编码问题。
 
 流程：
   1. 读取 matches.json 和 recipe.json
   2. 按顺序处理每个镜头：读取素材，调整到目标尺寸
-  3. 用 OpenCV 的 VideoWriter 拼接
-  4. 输出最终视频
-
-注意：不用 FFmpeg concat 而用 OpenCV，是因为：
-  - 素材可能尺寸不同，需要统一缩放
-  - 未来可以加转场效果
-  - 缺素材的镜头需要跳过，concat 不好处理
+  3. 通过管道传给 FFmpeg 编码输出
+  4. 缺素材的镜头跳过，不硬凑
 """
 
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import cv2
 import numpy as np
 
-from config import OUTPUT_WIDTH, OUTPUT_HEIGHT, OUTPUT_FPS
+from config import OUTPUT_WIDTH, OUTPUT_HEIGHT, OUTPUT_FPS, FFMPEG_PATH
 
 
 def compose_video(recipe_path: str, matches_path: str, output_path: str):
@@ -82,13 +79,26 @@ def compose_video(recipe_path: str, matches_path: str, output_path: str):
 
     print(f"  有效素材: {len(clips)} 个镜头, 预计时长: {total_duration:.1f}s")
 
-    # ── 第2步：用 OpenCV 合成视频 ──
-    fourcc = cv2.VideoWriter_fourcc(*"mp4v")
-    writer = cv2.VideoWriter(str(output_path), fourcc, OUTPUT_FPS, (OUTPUT_WIDTH, OUTPUT_HEIGHT))
+    # ── 第2步：启动 FFmpeg 编码进程 ──
+    # 通过管道接收原始 BGR24 帧，FFmpeg 负责编码为 H264
+    ffmpeg_cmd = [
+        str(FFMPEG_PATH),
+        "-y",                          # 覆盖输出文件
+        "-f", "rawvideo",              # 输入格式：原始视频
+        "-vcodec", "rawvideo",
+        "-s", f"{OUTPUT_WIDTH}x{OUTPUT_HEIGHT}",
+        "-pix_fmt", "bgr24",           # OpenCV 默认 BGR
+        "-r", str(OUTPUT_FPS),
+        "-i", "-",                     # 从 stdin 读取
+        "-c:v", "libx264",
+        "-preset", "medium",
+        "-crf", "23",
+        "-pix_fmt", "yuv420p",
+        "-an",                         # 无音频
+        str(output_path),
+    ]
 
-    if not writer.isOpened():
-        raise RuntimeError(f"无法创建视频文件: {output_path}")
-
+    pipe = subprocess.Popen(ffmpeg_cmd, stdin=subprocess.PIPE)
     total_frames_written = 0
 
     for clip in clips:
@@ -102,24 +112,18 @@ def compose_video(recipe_path: str, matches_path: str, output_path: str):
         asset_total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
         asset_duration = asset_total_frames / asset_fps if asset_fps > 0 else clip["target_duration"]
 
-        # 计算需要从素材中取多少帧
-        # 策略：如果素材比目标时长长，匀速播放取帧
-        #       如果素材比目标时长短，循环播放
+        # 计算目标帧数
         target_frames = int(clip["target_duration"] * OUTPUT_FPS)
 
         if asset_duration > 0:
-            # 采样间隔：素材总帧数 / 目标帧数
-            # 以固定间隔采样，保证覆盖整个素材
             step = max(1, asset_total_frames / target_frames)
         else:
             step = 1
 
-        frames_read = 0
         frames_written = 0
         frame_pos = 0.0
 
         while frames_written < target_frames:
-            # 计算当前要读取的帧位置
             read_idx = int(frame_pos)
             if read_idx >= asset_total_frames:
                 # 循环播放
@@ -132,7 +136,7 @@ def compose_video(recipe_path: str, matches_path: str, output_path: str):
                 break
 
             frame = _resize_frame(frame, OUTPUT_WIDTH, OUTPUT_HEIGHT)
-            writer.write(frame)
+            pipe.stdin.write(frame.tobytes())
             total_frames_written += 1
             frames_written += 1
             frame_pos += step
@@ -140,7 +144,12 @@ def compose_video(recipe_path: str, matches_path: str, output_path: str):
         cap.release()
         print(f"  镜头 {clip['scene_index']:03d}: {clip['target_duration']:.1f}s ({frames_written}帧) <- {clip['path'].name}")
 
-    writer.release()
+    pipe.stdin.close()
+    pipe.wait()
+
+    if pipe.returncode != 0:
+        raise RuntimeError(f"FFmpeg encoding failed with return code {pipe.returncode}")
+
     print(f"\n  [OK] 视频合成完成: {output_path}")
     print(f"  总帧数: {total_frames_written}, 实际时长: {total_frames_written / OUTPUT_FPS:.1f}s")
 
