@@ -1,0 +1,38 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+dist/
+build/
+
+# 视频文件
+*.mp4
+*.mov
+*.avi
+*.mkv
+*.wav
+*.mp3
+
+# 工作区文件（不提交具体剪辑内容）
+work/
+final/
+
+# 素材库（只提交目录结构，不提交素材文件）
+assets/*.mp4
+assets/*.mov
+assets/*.avi
+assets/*.mkv
+assets/*.jpg
+assets/*.jpeg
+assets/*.png
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# 系统
+.DS_Store
+Thumbs.db
