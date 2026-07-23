@@ -18,22 +18,16 @@ flowchart LR
 ### 1. 安装依赖
 
 ```bash
-# Python 包
 pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
-
-# FFmpeg（必须）
-# 方案一：npm 安装
-npm install -g ffmpeg-static
-
-# 方案二：手动下载
-# 从 https://ffmpeg.org/download.html 下载，解压后将 bin/ 加入 PATH
 ```
+
+FFmpeg 会自动通过 `imageio-ffmpeg` 包提供，无需手动安装。
 
 验证安装：
 
 ```bash
-ffmpeg -version
-python -c "import cv2; print('OK')"
+python -c "import cv2; print('cv2 OK')"
+python -c "import imageio_ffmpeg; print('ffmpeg:', imageio_ffmpeg.get_ffmpeg_exe())"
 ```
 
 ### 2. 准备素材
