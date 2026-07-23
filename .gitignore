@@ -32,8 +32,7 @@ assets/*.png
 node_modules/
 
 # 工具类（不提交下载的二进制）
-bin/*.zip
-bin/*.dll
+bin/
 
 # IDE
 .idea/
